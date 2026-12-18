@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+anthropic
+edge-tts
+pydantic

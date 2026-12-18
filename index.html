@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>ULTRON</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--o:#ff6a00;--o2:#ffb347}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;color:var(--o2);font-family:Orbitron,system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+#top{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 12px) 16px 0;text-align:center;pointer-events:none}
+h1{margin:0;font-size:18px;letter-spacing:.45em;color:var(--o);text-shadow:0 0 14px var(--o)}
+#status{font-size:10px;letter-spacing:.25em;opacity:.8;margin-top:4px}
+#caption{position:fixed;left:0;right:0;bottom:136px;padding:0 22px;text-align:center;font-size:13px;line-height:1.55;max-height:24vh;overflow:hidden;pointer-events:none;text-shadow:0 0 8px #000,0 0 18px #000}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:24px 12px calc(env(safe-area-inset-bottom) + 12px);display:flex;gap:8px;align-items:center;background:linear-gradient(transparent,#000 45%)}
+button,input{font:inherit;color:var(--o2);background:rgba(255,106,0,.1);border:1px solid rgba(255,106,0,.55);border-radius:999px}
+button{width:44px;height:44px;flex:none;font-size:15px;padding:0}
+button.on{background:var(--o);color:#000}
+#mic{width:56px;height:56px;font-size:20px;box-shadow:0 0 18px rgba(255,106,0,.5)}
+#wake{font-size:9px;letter-spacing:.05em}
+input{flex:1;min-width:0;height:44px;padding:0 16px;font-size:13px;outline:none}
+input::placeholder{color:rgba(255,179,71,.45)}
+.panel{position:fixed;inset:0;background:rgba(0,0,0,.95);transform:translateY(100%);transition:transform .3s;display:flex;flex-direction:column;padding:calc(env(safe-area-inset-top) + 14px) 16px 16px;z-index:5}
+.panel.open{transform:none}
+.panel header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;letter-spacing:.2em;font-size:13px;color:var(--o)}
+.list{flex:1;overflow:auto;display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.5}
+.m{padding:9px 12px;border:1px solid rgba(255,106,0,.3);border-radius:12px}
+.m.user{align-self:flex-end;background:rgba(255,106,0,.12);max-width:85%}
+.m.assistant{align-self:flex-start;max-width:90%}
+.mem{display:flex;gap:8px;align-items:center}
+.mem b{font-size:9px;letter-spacing:.1em;color:var(--o);width:64px;flex:none}
+.mem span{flex:1;outline:none}
+.mem button{width:30px;height:30px;font-size:12px}
+#note{position:fixed;top:70px;left:50%;transform:translateX(-50%);font-size:10px;letter-spacing:.15em;background:rgba(255,106,0,.18);border:1px solid var(--o);padding:6px 12px;border-radius:99px;opacity:0;transition:opacity .3s;z-index:9;pointer-events:none;white-space:nowrap}
+</style></head><body>
+<canvas id="cv"></canvas>
+<div id="top"><h1>ULTRON</h1><div id="status">ONLINE</div></div>
+<div id="caption"></div><div id="note"></div>
+<div id="bar">
+  <button id="hist" title="History">☰</button>
+  <button id="mem" title="Memory">✦</button>
+  <input id="txt" placeholder="Speak or type…" autocomplete="off" enterkeyhint="send">
+  <button id="wake" title="Wake word: Hey Ultron">HEY</button>
+  <button id="mic" title="Talk">◉</button>
+</div>
+<div class="panel" id="pHist"><header><span>HISTORY</span><button class="x">✕</button></header><div class="list" id="lHist"></div></div>
+<div class="panel" id="pMem"><header><span>MEMORY</span><button class="x">✕</button></header><div class="list" id="lMem"></div>
+  <div style="display:flex;gap:8px;margin-top:10px"><input id="memIn" placeholder="Add a memory…"><button id="memAdd">+</button></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const cv=$('cv');
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:false});
+const DPR=Math.min(devicePixelRatio||1,2);
+renderer.setPixelRatio(DPR);
+const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(50,1,.1,50), group=new THREE.Group();
+scene.add(group);
+
+/* ---------- particle face ---------- */
+const N=/Mobi|Android/i.test(navigator.userAgent)?12000:16000, EYEN=500;
+const g=(x,y,cx,cy,sx,sy)=>Math.exp(-(((x-cx)/sx)**2+((y-cy)/sy)**2));
+const P=new Float32Array(N*3),S=new Float32Array(N),E=new Float32Array(N),M=new Float32Array(N);
+let i=0;
+while(i<N-EYEN*2){
+  const u=Math.random()*2-1,th=Math.random()*6.2832,s=Math.sqrt(1-u*u);
+  const dx=s*Math.cos(th),dy=u,dz=s*Math.sin(th);
+  if(dz<0&&Math.random()>.16)continue;
+  let x=dx*.78,y=dy*1.1,z=dz*.85;
+  if(y<0)x*=1-.32*Math.pow(Math.min(1,-y/1.1),1.3);
+  let m=0;
+  if(dz>0){
+    let f=0;
+    f+=.30*g(x,y,0,-.08,.11,.30)+.10*g(x,y,0,-.34,.2,.06);
+    f-=.20*(g(x,y,-.34,.22,.14,.10)+g(x,y,.34,.22,.14,.10));
+    f+=.10*(g(x,y,-.36,.42,.22,.06)+g(x,y,.36,.42,.22,.06));
+    f+=.10*(g(x,y,-.58,-.1,.16,.16)+g(x,y,.58,-.1,.16,.16));
+    f-=.07*g(x,y,0,-.62,.28,.035);
+    f+=.05*(g(x,y,0,-.53,.2,.05)+g(x,y,0,-.72,.2,.05));
+    f+=.12*g(x,y,0,-.98,.18,.14);
+    z+=f*dz;
+    m=g(x,y,0,-.8,.45,.35);
+  }
+  P.set([x,y,z],i*3);S[i]=Math.random();M[i]=m;i++;
+}
+for(const cx of[-.34,.34])for(let k=0;k<EYEN;k++){
+  const r=Math.sqrt(Math.random())*.075,a=Math.random()*6.2832;
+  P.set([cx+r*Math.cos(a),.22+r*Math.sin(a)*.8,.6],i*3);S[i]=Math.random();E[i]=1;i++;
+}
+const geo=new THREE.BufferGeometry();
+geo.setAttribute('position',new THREE.BufferAttribute(P,3));
+geo.setAttribute('aSeed',new THREE.BufferAttribute(S,1));
+geo.setAttribute('aEye',new THREE.BufferAttribute(E,1));
+geo.setAttribute('aMouth',new THREE.BufferAttribute(M,1));
+const U={uTime:{value:0},uPx:{value:DPR*2.3},uPulse:{value:0},uSwirl:{value:0},uSpeak:{value:0},uGlow:{value:1},
+  uTouch:{value:new THREE.Vector2()},uTouchAmt:{value:0},uAspect:{value:1}};
+const mat=new THREE.ShaderMaterial({uniforms:U,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+vertexShader:`
+attribute float aSeed,aEye,aMouth;
+uniform float uTime,uPx,uPulse,uSwirl,uSpeak,uTouchAmt,uAspect;uniform vec2 uTouch;
+varying float vE,vS,vF;
+void main(){
+  vec3 p=position;float t=uTime;
+  p+=.018*vec3(sin(t*.6+aSeed*40.),cos(t*.5+aSeed*25.),sin(t*.4+aSeed*60.));
+  p.y-=uSpeak*.14*aMouth*smoothstep(-.55,-.68,position.y);
+  float k=.5+.5*sin(t*6.-length(position.xy)*4.);
+  p*=1.-uPulse*.07*k;
+  float a=uSwirl*(.5*sin(t*1.6+position.y*3.)+.25*sin(t*2.+aSeed*6.28));
+  float c=cos(a),s=sin(a);p.xz=mat2(c,-s,s,c)*p.xz;
+  p+=uSwirl*.05*vec3(sin(t*5.+aSeed*50.),cos(t*4.+aSeed*30.),0.);
+  vec4 mv=modelViewMatrix*vec4(p,1.);
+  vec4 cl=projectionMatrix*mv;
+  vec2 d=(cl.xy/cl.w-uTouch)*vec2(uAspect,1.);
+  float len=length(d),r=.3;
+  if(uTouchAmt>.001&&len<r){
+    float q=1.-len/r;
+    mv.xy+=normalize(d+1e-5)*q*q*uTouchAmt*(.5+aSeed);
+    mv.z+=q*uTouchAmt*(aSeed-.5)*.6;
+  }
+  vF=.35+.65*smoothstep(-.9,.7,(modelMatrix*vec4(p,1.)).z);
+  vE=aEye;vS=aSeed;
+  gl_PointSize=min(26.,uPx*(1.+aEye*1.5)*(.9+aSeed*.9)*(3./-mv.z));
+  gl_Position=projectionMatrix*mv;
+}`,
+fragmentShader:`
+precision mediump float;varying float vE,vS,vF;uniform float uGlow;
+void main(){
+  float d=length(gl_PointCoord-.5);if(d>.5)discard;
+  float a=smoothstep(.5,0.,d);a*=a;
+  vec3 col=mix(vec3(1.,.38,0.),vec3(1.,.72,.28),vS*.7);
+  col=mix(col,vec3(1.,.92,.65),vE*.8);
+  gl_FragColor=vec4(col,a*(.6+vE*.9*uGlow)*vF);
+}`});
+group.add(new THREE.Points(geo,mat));
+
+/* ---------- view / touch ---------- */
+let baseZ=3.4,camZ=3.4,tZ=3.4,rotX=0,rotY=0,tRX=0,tRY=0,touchT=0;
+function resize(){
+  const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();
+  U.uAspect.value=w/h;baseZ=w/h<1?4.3:3.4;if(!resize.done){camZ=tZ=baseZ;resize.done=1}
+}
+addEventListener('resize',resize);resize();
+const ptrs=new Map();let lastD=0,lastTap=0;
+const dist=()=>{const a=[...ptrs.values()];return Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)||1};
+const setTouch=e=>U.uTouch.value.set(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight*2-1));
+const clampZ=z=>Math.min(7,Math.max(.9,z));
+cv.addEventListener('pointerdown',e=>{
+  cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});audioInit();
+  if(ptrs.size===1){const n=performance.now();if(n-lastTap<300){tZ=baseZ;tRX=tRY=0}lastTap=n;touchT=1;setTouch(e)}
+  if(ptrs.size===2){lastD=dist();touchT=0}
+});
+cv.addEventListener('pointermove',e=>{
+  const p=ptrs.get(e.pointerId);if(!p)return;
+  const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;
+  if(ptrs.size===2){const d=dist();tZ=clampZ(tZ*lastD/d);lastD=d}
+  else{tRY+=dx*.008;tRX=Math.max(-.9,Math.min(.9,tRX+dy*.008));setTouch(e)}
+});
+const up=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)lastD=0;if(!ptrs.size)touchT=0};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('wheel',e=>{e.preventDefault();tZ=clampZ(tZ*(1+e.deltaY*.001))},{passive:false});
+['gesturestart','gesturechange'].forEach(n=>addEventListener(n,e=>e.preventDefault()));
+
+/* ---------- state ---------- */
+let state='idle',level=0,fake=false;
+const LABEL={idle:'ONLINE',listening:'LISTENING',thinking:'PROCESSING',speaking:'SPEAKING'};
+function setState(s){state=s;$('status').textContent=LABEL[s]}
+let pulse=0,swirl=0,glow=1;
+const clock=new THREE.Clock();
+(function frame(){
+  requestAnimationFrame(frame);
+  const t=clock.getElapsedTime();U.uTime.value=t;
+  pulse+=((state==='listening'?1:0)-pulse)*.08;swirl+=((state==='thinking'?1:0)-swirl)*.06;
+  glow+=((state==='listening'?1.7:1)-glow)*.1;
+  let lv=0;
+  if(state==='speaking'){
+    if(fake)lv=.5+.5*Math.sin(t*14)*Math.sin(t*5.3);
+    else if(an){an.getByteTimeDomainData(buf);let s=0;for(let k=0;k<buf.length;k++){const v=(buf[k]-128)/128;s+=v*v}lv=Math.min(1,Math.sqrt(s/buf.length)*5)}
+  }
+  level+=(lv-level)*.35;
+  U.uPulse.value=pulse;U.uSwirl.value=swirl;U.uSpeak.value=level;U.uGlow.value=glow;
+  U.uTouchAmt.value+=(touchT-U.uTouchAmt.value)*.12;
+  camZ+=(tZ-camZ)*.12;camera.position.z=camZ;
+  rotX+=(tRX-rotX)*.12;rotY+=(tRY-rotY)*.12;
+  group.rotation.set(rotX+.02*Math.sin(t*.5),rotY+.05*Math.sin(t*.35),0);
+  group.scale.setScalar(1+.015*Math.sin(t*1.2));
+  renderer.render(scene,camera);
+})();
+
+/* ---------- heavy voice (server TTS + Web Audio) ---------- */
+let ac,an,chain,buf;
+function audioInit(){
+  if(!ac){
+    ac=new(window.AudioContext||window.webkitAudioContext)();
+    an=ac.createAnalyser();an.fftSize=512;buf=new Uint8Array(an.fftSize);
+    const inp=ac.createGain(),low=ac.createBiquadFilter(),comp=ac.createDynamicsCompressor();
+    low.type='lowshelf';low.frequency.value=220;low.gain.value=10;
+    const dly=ac.createDelay();dly.delayTime.value=.018;
+    const fb=ac.createGain();fb.gain.value=.35;const wet=ac.createGain();wet.gain.value=.4;
+    inp.connect(low);low.connect(comp);low.connect(dly);dly.connect(fb);fb.connect(dly);dly.connect(wet);wet.connect(comp);
+    comp.connect(an);an.connect(ac.destination);chain=inp;
+  }
+  if(ac.state==='suspended')ac.resume();
+}
+function fallbackSpeak(text){
+  return new Promise(res=>{
+    const u=new SpeechSynthesisUtterance(text);u.pitch=.1;u.rate=.8;
+    const v=speechSynthesis.getVoices().find(v=>/en/i.test(v.lang)&&/male|daniel|alex|google uk/i.test(v.name));if(v)u.voice=v;
+    fake=true;u.onend=u.onerror=()=>{fake=false;res()};speechSynthesis.speak(u);
+  });
+}
+async function speak(text){
+  setState('speaking');
+  try{
+    const r=await fetch('/tts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+    if(!r.ok)throw 0;
+    const b=await ac.decodeAudioData(await r.arrayBuffer());
+    await new Promise(res=>{const s=ac.createBufferSource();s.buffer=b;s.playbackRate.value=.92;s.connect(chain);s.onended=res;s.start()});
+  }catch(e){await fallbackSpeak(text)}
+  setState('idle');
+}
+
+/* ---------- chat ---------- */
+let hist=JSON.parse(localStorage.getItem('ultron_hist')||'[]'),busy=false;
+const capEl=$('caption');
+function caption(t){capEl.textContent=t}
+function note(t){const n=$('note');n.textContent=t;n.style.opacity=1;setTimeout(()=>n.style.opacity=0,2200)}
+function addMsg(role,content){hist.push({role,content});hist=hist.slice(-100);localStorage.setItem('ultron_hist',JSON.stringify(hist))}
+async function send(text){
+  text=(text||'').trim();if(!text||busy)return;
+  busy=true;audioInit();if(rec)rec.abort();
+  const prior=hist.slice(-10);addMsg('user',text);setState('thinking');caption('…');
+  try{
+    const r=await fetch('/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:text,history:prior})});
+    const d=await r.json();if(!r.ok)throw new Error(d.detail||'request failed');
+    addMsg('assistant',d.reply);caption(d.reply);
+    if(d.saved&&d.saved.length)note('MEMORY +'+d.saved.length);
+    await speak(d.reply);
+  }catch(e){caption('Error: '+e.message);setState('idle')}
+  busy=false;setState('idle');if(wake)startRec();
+}
+$('txt').addEventListener('keydown',e=>{if(e.key==='Enter'){send($('txt').value);$('txt').value=''}});
+
+/* ---------- mic + wake word ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,wake=false,capture=false;
+const sync=()=>{$('mic').classList.toggle('on',capture);$('wake').classList.toggle('on',wake)};
+function startRec(){
+  if(!SR||rec||busy)return;
+  rec=new SR();rec.lang='en-US';rec.continuous=true;rec.interimResults=false;
+  rec.onresult=e=>{for(let k=e.resultIndex;k<e.results.length;k++)if(e.results[k].isFinal)heard(e.results[k][0].transcript.trim())};
+  rec.onend=()=>{rec=null;if((wake||capture)&&!busy)setTimeout(startRec,300)};
+  rec.onerror=ev=>{if(ev.error==='not-allowed'||ev.error==='service-not-allowed'){wake=capture=false;sync();note('MIC BLOCKED — USE HTTPS')}};
+  try{rec.start()}catch(e){}
+}
+function heard(t){
+  if(busy||!t)return;
+  if(capture){capture=false;sync();if(!wake&&rec)rec.stop();send(t);return}
+  if(wake){const m=t.match(/ultron[,.!?\s]*(.*)$/i);
+    if(m){const rest=m[1].trim();if(rest.length>1)send(rest);else{capture=true;setState('listening');sync()}}}
+}
+$('mic').onclick=()=>{
+  audioInit();if(!SR){note('SPEECH INPUT NOT SUPPORTED');return}
+  capture=!capture;sync();
+  if(capture){setState('listening');startRec()}else{setState('idle');if(!wake&&rec)rec.stop()}
+};
+$('wake').onclick=()=>{
+  audioInit();if(!SR){note('SPEECH INPUT NOT SUPPORTED');return}
+  wake=!wake;sync();note(wake?'SAY "HEY ULTRON"':'WAKE WORD OFF');
+  if(wake)startRec();else if(!capture&&rec)rec.stop();
+};
+
+/* ---------- panels: history + memory ---------- */
+const open=id=>$(id).classList.add('open');
+document.querySelectorAll('.x').forEach(b=>b.onclick=()=>b.closest('.panel').classList.remove('open'));
+$('hist').onclick=()=>{
+  const l=$('lHist');l.textContent='';
+  if(!hist.length){l.textContent='No messages yet.'}
+  hist.forEach(m=>{const d=document.createElement('div');d.className='m '+m.role;d.textContent=m.content;l.appendChild(d)});
+  open('pHist');l.scrollTop=l.scrollHeight;
+};
+async function loadMem(){
+  const l=$('lMem');l.textContent='';
+  const items=await (await fetch('/memory')).json();
+  if(!items.length)l.textContent='Nothing stored yet. Say "remember this…" or just tell me about yourself.';
+  items.forEach(it=>{
+    const row=document.createElement('div');row.className='mem m';
+    const k=document.createElement('b');k.textContent=it.kind.toUpperCase();
+    const s=document.createElement('span');s.contentEditable='true';s.textContent=it.text;
+    s.onblur=()=>{const v=s.textContent.trim();if(v&&v!==it.text){fetch('/memory/'+it.id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:v})});it.text=v}};
+    const x=document.createElement('button');x.textContent='✕';
+    x.onclick=async()=>{await fetch('/memory/'+it.id,{method:'DELETE'});loadMem()};
+    row.append(k,s,x);l.appendChild(row);
+  });
+}
+$('mem').onclick=()=>{loadMem();open('pMem')};
+$('memAdd').onclick=async()=>{
+  const v=$('memIn').value.trim();if(!v)return;$('memIn').value='';
+  await fetch('/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:'fact',text:v})});loadMem();
+};
+if('speechSynthesis'in window)speechSynthesis.getVoices();
+</script></body></html>
